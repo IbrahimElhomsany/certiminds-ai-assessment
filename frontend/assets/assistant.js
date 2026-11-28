@@ -168,7 +168,10 @@ function seeInRoom(sku) {
   const room = roomFor(S.req);
   if (room && room !== S.vis.room) resetPicks();
   if (room) { S.vis.room = room; S.vis.picked = true; S.vis.spot = 0; S.vis.spotYaw = null; }
-  if (sku) { S.selected = sku; useTile(sku, S.req.floor_or_wall); }
+  if (sku) {                                         // only the tile the customer asked about: nothing left over on the other surface
+    S.vis.floor = S.vis.wall = null;
+    S.selected = sku; useTile(sku, S.req.floor_or_wall);
+  }
   save();
   const to = room ? "#/visual" : "#/rooms";
   if (location.hash === to) { try { room ? showVisual() : route(); } catch {} } else location.hash = to;

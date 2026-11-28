@@ -875,6 +875,19 @@ async function photoId(room, view) {                // the AI needs the picture 
   if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "The room photo could not be sent.");
   return view ? d.id : (AI.ids[room.photo] = d.id);
 }
+// a picture cut to w x h from its centre, like the server does for the AI (roomedit.fit_preset)
+function cropTo(src, w, h) {
+  return new Promise((ok, no) => {
+    const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => {
+      const k = Math.max(w / im.naturalWidth, h / im.naturalHeight), c = Object.assign(document.createElement("canvas"), { width: w, height: h });
+      const dw = im.naturalWidth * k, dh = im.naturalHeight * k;
+      c.getContext("2d").drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      ok(c.toDataURL("image/jpeg", 0.9));
+    };
+    im.onerror = no; im.src = src;
+  });
+}
 async function photoReal() {
   if (AI.busy) { $("aiModal").classList.add("open"); return; }
   if (!viewer() || !loadedKey) { toast("The room is still loading."); return; }
@@ -898,7 +911,7 @@ async function photoReal() {
   // customer's tiles, the room and the framing, and only makes it look real
   const mockup = OLD_VIS && !is3d(room) && !!shot;
   const view = mockup || is3d(room) || !!(PL && PL.count);   // with placed products the AI gets the picture with them in it
-  $("aiLabL").textContent = is3d(room) ? "This view" : mockup ? "Visualiser" : "Before";
+  $("aiLabL").textContent = is3d(room) ? "This view" : "Before";
   if (view && !shot) { err.textContent = "This view could not be captured. Please try again."; err.hidden = false; st.classList.remove("busy"); AI.busy = false; return; }
   const t0 = Date.now(), tick = setInterval(() => $("aiSecs").textContent = Math.round((Date.now() - t0) / 1000), 500);
   try {
@@ -908,7 +921,9 @@ async function photoReal() {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail && d.detail.message ? d.detail.message : typeof d.detail === "string" ? d.detail : "The AI could not draw this room right now.");
     AI.last = d; $("aiAfter").src = d.after;
-    if (d.before) $("aiBefore").src = d.before;      // the same crop the AI was given, so both halves line up exactly
+    // left = the room as it really is now (the original photo, old floor and walls), cut to the AI picture's frame
+    if (mockup) $("aiBefore").src = await cropTo(room.photo, d.width, d.height).catch(() => d.before);
+    else if (d.before) $("aiBefore").src = d.before;  // the same crop the AI was given, so both halves line up exactly
     await new Promise(ok => { $("aiAfter").onload = ok; $("aiAfter").onerror = ok; });
     $("aiAfterWrap").style.clipPath = "inset(0 0 0 50%)"; $("aiBar").style.left = "50%";
     st.classList.add("done"); $("aiDl").disabled = $("aiCopy").disabled = false;

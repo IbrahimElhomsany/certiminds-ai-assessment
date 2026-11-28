@@ -162,6 +162,17 @@ function useTile(sku, surface) {
     if (other) S.vis.room = other.id;
   }
 }
+/* "See in a room" from the chat: straight into the room the customer is talking about (a bathroom tile -> the bathroom),
+ * with the suggested tile already on the floor or wall they asked for. No room known yet -> the sample-room picker. */
+function seeInRoom(sku) {
+  const room = roomFor(S.req);
+  if (room && room !== S.vis.room) resetPicks();
+  if (room) { S.vis.room = room; S.vis.picked = true; S.vis.spot = 0; S.vis.spotYaw = null; }
+  if (sku) { S.selected = sku; useTile(sku, S.req.floor_or_wall); }
+  save();
+  const to = room ? "#/visual" : "#/rooms";
+  if (location.hash === to) { try { room ? showVisual() : route(); } catch {} } else location.hash = to;
+}
 function roomFor(req) {
   const a = ((req.application || "") + " " + (req.location || "")).toLowerCase();
   if (/bath|shower|toilet|wc/.test(a)) return "bathroom";
@@ -880,17 +891,21 @@ async function photoReal() {
   st.classList.remove("done"); st.classList.add("busy"); $("aiModal").classList.add("open");
   let shot = null;                                  // what is on screen now (in 360° / 3D rooms this is what the AI re-draws)
   try { shot = await canvasBlob(); if (shot) { if ($("aiBefore").src.startsWith("blob:")) URL.revokeObjectURL($("aiBefore").src); $("aiBefore").src = URL.createObjectURL(shot); } } catch {}
-  const view = is3d(room) || !!(PL && PL.count);       // with placed products the AI gets the picture with them in it
-  $("aiLabL").textContent = view ? "This view" : "Visualiser";
+  // old version: the AI gets the visualiser's picture with the tiles already laid ("mockup"), so it keeps the
+  // customer's tiles, the room and the framing, and only makes it look real
+  const mockup = OLD_VIS && !is3d(room) && !!shot;
+  const view = mockup || is3d(room) || !!(PL && PL.count);   // with placed products the AI gets the picture with them in it
+  $("aiLabL").textContent = is3d(room) ? "This view" : mockup ? "Visualiser" : "Before";
   if (view && !shot) { err.textContent = "This view could not be captured. Please try again."; err.hidden = false; st.classList.remove("busy"); AI.busy = false; return; }
   const t0 = Date.now(), tick = setInterval(() => $("aiSecs").textContent = Math.round((Date.now() - t0) / 1000), 500);
   try {
     const photo_id = await photoId(room, view ? shot : null);
     const r = await fetch("/api/v1/makeover", { method: "POST", headers: { "Content-Type": "application/json", "X-User-Id": USER_ID },
-      body: JSON.stringify({ photo_id, floor, wall, request: text, source: view ? "view" : "photo" }) });
+      body: JSON.stringify({ photo_id, floor, wall, request: text, source: mockup ? "mockup" : view ? "view" : "photo" }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail && d.detail.message ? d.detail.message : typeof d.detail === "string" ? d.detail : "The AI could not draw this room right now.");
     AI.last = d; $("aiAfter").src = d.after;
+    if (d.before) $("aiBefore").src = d.before;      // the same crop the AI was given, so both halves line up exactly
     await new Promise(ok => { $("aiAfter").onload = ok; $("aiAfter").onerror = ok; });
     $("aiAfterWrap").style.clipPath = "inset(0 0 0 50%)"; $("aiBar").style.left = "50%";
     st.classList.add("done"); $("aiDl").disabled = $("aiCopy").disabled = false;
@@ -1434,8 +1449,8 @@ document.addEventListener("click", e => {
   else if (d.say) send(d.say);
   else if (d.act === "compare") { const n = S.recs.map(r => r.name); send(n.length > 1 ? `Compare ${n.slice(0, 3).join(" and ")} for me.` : "Which tiles would you suggest for my project?"); }
   else if (d.act === "stock") { const p = BY[S.selected]; send(p && S.req.area_m2 ? `Is ${p.name} in stock for my ${S.req.area_m2} m²?` : p ? `Is ${p.name} in stock?` : "What do you have in stock for my project?"); }
+  else if (d.go === "visual" || d.see) { e.preventDefault(); seeInRoom(d.see || S.selected); }
   else if (d.go) location.hash = "#/" + d.go;
-  else if (d.see) { S.selected = d.see; useTile(d.see, S.req.floor_or_wall); save(); location.hash = "#/visual"; }
   else if (d.quote) send(`I'd like a quote for ${d.quote}.`);
   else if (d.swap) send(`Show me alternatives to ${d.swap}.`);
   else if (d.specs) showSpecs([d.specs]);

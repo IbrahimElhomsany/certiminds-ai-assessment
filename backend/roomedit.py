@@ -77,16 +77,20 @@ def build_prompt(floor: Optional[str], wall: Optional[str], extras: Optional[lis
     if source == "view":
         parts = ["The first image is one view inside a computer-made 3D model of a room, seen from where the customer "
                  "is standing. Re-draw it as a real photograph of that same room from exactly the same spot and angle."]
+    if source == "mockup":
+        return _mockup_prompt(floor, wall, extras)
     n = 2
     if floor:
-        parts.append(f"FLOOR: replace the floor covering with the tile shown in image {n}, {describe(floor)}. "
+        parts.append(f"FLOOR: replace ALL of the visible floor with the tile shown in image {n}, {describe(floor)}. "
+                     "It must clearly be that tile: same colour, veining or pattern and tile size, not a similar one. "
                      "Lay them in straight rows with thin grout lines, following the floor's perspective, at true "
                      "size for this room (judge the scale from the furniture and doors). Rugs stay on top of the new floor.")
         n += 1
     elif not extras:
         parts.append("FLOOR: leave the floor exactly as it is.")
     if wall:
-        parts.append(f"WALLS: cover the main painted walls with the tile shown in image {n}, {describe(wall)}, "
+        parts.append(f"WALLS: cover the main walls (all of their visible surface) with the tile shown in image {n}, {describe(wall)}; "
+                     "it must clearly be that tile (same colour, pattern and tile size), "
                      "at true size, with thin grout lines. Windows, doors, frames, TV, shelves and switches stay in front.")
     elif not extras:
         parts.append("WALLS: leave the walls exactly as they are.")
@@ -95,6 +99,27 @@ def build_prompt(floor: Optional[str], wall: Optional[str], extras: Optional[lis
                  "objects, plants, windows, doors, ceiling, camera angle and framing. "
                  + ("" if extras else "Do not add anything new. ") + "Keep the room's own light, and add the natural "
                  "reflections and soft shadows the new surface would have. Photorealistic, like a real photo of the same room.")
+    return "\n".join(parts)
+
+
+def _mockup_prompt(floor: Optional[str], wall: Optional[str], extras: Optional[list[str]] = None) -> str:
+    """The visualiser already laid the customer's tiles on the right surfaces at the right size. The AI only makes that
+    picture look like a real photo, so the tiles, the room and the framing stay exactly as the customer chose them."""
+    parts = ["The first image is a preview of a real room in which the customer's chosen tiles have been laid digitally."
+             " Turn it into a real photograph of the same room, from exactly the same spot, angle and framing."]
+    n = 2
+    for sku, where in ((floor, "floor"), (wall, "walls")):
+        if sku:
+            parts.append(f"{where.upper()}: the tiles on the {where} are {describe(sku)} (image {n} shows one close up). "
+                         f"Keep them exactly as laid in the preview: the same tile, colour, veining or pattern, size, grout "
+                         f"lines and layout, on the same surfaces. Do not replace them with a different or plainer tile.")
+            n += 1
+    parts += list(extras or [])
+    parts.append("Only fix what looks digital: tiles must never cover objects, so taps, towel rails, the toilet, the bath, "
+                 "mirrors, furniture, plants, windows and doors stay fully in front of the tiles; clean up hard or wrong edges "
+                 "and corners; add the real light, soft shadows and natural reflections the tiles would have. "
+                 "Keep every object exactly where it is. Do not add, remove or move anything, and do not change the room's "
+                 "layout, the ceiling or the camera. Photorealistic, like a real photo of this room.")
     return "\n".join(parts)
 
 
@@ -195,7 +220,8 @@ class MakeoverRequest(BaseModel):
     wall: Optional[str] = Field(default=None, max_length=20)
     request: str = Field(default="", max_length=300)
     quality: str = Field(default="medium", pattern=r"^(medium|high)$")
-    source: str = Field(default="photo", pattern=r"^(photo|view)$")   # view = a snapshot from a 360° / 3D room
+    # view = a snapshot from a 360° / 3D room; mockup = the visualiser's picture with the chosen tiles already laid
+    source: str = Field(default="photo", pattern=r"^(photo|view|mockup)$")
 
 
 @router.post("/api/v1/makeover")

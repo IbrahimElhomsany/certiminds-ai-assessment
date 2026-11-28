@@ -146,6 +146,17 @@ def test_a_view_from_a_360_or_3d_room_is_turned_into_a_real_photo(setup):
     assert make({"photo_id": upload(), "floor": "CN006", "source": "video"}).status_code == 422
 
 
+def test_a_visualiser_mockup_keeps_the_chosen_tiles_and_the_room(setup):
+    """Old visualiser: the AI gets the picture with the tiles already laid and only makes it look real."""
+    r = make({"photo_id": upload(w=1600, h=1000), "floor": "CN006", "wall": "CN008", "source": "mockup"})
+    assert r.status_code == 200 and r.json()["before"] and r.json()["after"]
+    call = setup.calls[0]
+    p = call["data"]["prompt"]
+    assert p.startswith("The first image is a preview of a real room") and "Keep them exactly as laid" in p
+    assert "FLOOR" in p and "WALLS" in p and "Do not add, remove or move anything" in p
+    assert len([f for f in call["files"] if f[0] == "image[]"]) == 3            # the mockup + both tile close-ups
+
+
 # ------------------------------------------------------------------ only things we sell
 def check(body, who=ME):
     return client.post("/api/v1/makeover/check", json=body, headers={"X-User-Id": who})
